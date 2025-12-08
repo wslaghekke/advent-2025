@@ -10,16 +10,13 @@ public class Day8 : IDay
             return new Point3D(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]));
         }).ToList();
 
-
         int maxConnectCount = 1000;
-        var visitedPairs = new HashSet<Tuple<Point3D, Point3D>>();
+        var allPairs = GetAllPairsSorted(points);
         
-        for (int connectCount = 0; connectCount < maxConnectCount; connectCount++)
+        for (int connectCount = 0; connectCount < maxConnectCount && connectCount < allPairs.Count; connectCount++)
         {
-            var pair = FindClosestUnconnectedPair(points, visitedPairs);
-
+            var pair = allPairs[connectCount];
             pair.Item1.Connect(pair.Item2);
-            Console.WriteLine($"Iteration {connectCount} / {maxConnectCount}");
         }
         
         var circuits = new HashSet<ISet<Point3D>>();
@@ -46,17 +43,14 @@ public class Day8 : IDay
             return new Point3D(int.Parse(parts[0]), int.Parse(parts[1]), int.Parse(parts[2]));
         }).ToList();
 
-
-        var visitedPairs = new HashSet<Tuple<Point3D, Point3D>>();
+        var allPairs = GetAllPairsSorted(points);
         
         var circuits = new HashSet<ISet<Point3D>>();
         var singleCount = 0;
 
-        int i = 0;
-        while (true)
+        for (int i = 0; i < allPairs.Count; i++)
         {
-            var pair = FindClosestUnconnectedPair(points, visitedPairs);
-
+            var pair = allPairs[i];
             pair.Item1.Connect(pair.Item2);
             
             // Check if we are finished
@@ -74,45 +68,33 @@ public class Day8 : IDay
                 }
             }
             
-            Console.WriteLine($"Iteration {i++}, {circuits.Count} circuits, {singleCount} singles remaining");
             if (circuits.Count == 1 && singleCount == 0)
             {
                 // Finished
                 return (long)pair.Item1.X * pair.Item2.X;
             }
         }
+        
+        throw new Exception("Failed to connect all points into a single circuit");
     }
 
-    private static Tuple<Point3D, Point3D> FindClosestUnconnectedPair(
-        List<Point3D> points,
-        HashSet<Tuple<Point3D, Point3D>> visitedPairs)
+    private static List<Tuple<Point3D, Point3D>> GetAllPairsSorted(List<Point3D> points)
     {
-        var smallestDistance = double.MaxValue;
-        Tuple<Point3D, Point3D>? closest = null;
+        var pairs = new List<(double distance, Tuple<Point3D, Point3D> pair)>();
+        
         for (var i = 0; i < points.Count; i++)
         {
             for (var j = i + 1; j < points.Count; j++)
             {
                 var dist = points[i].EuclideanDistance(points[j]);
-                if (dist < smallestDistance)
-                {
-                    var tuple = NormalizedTuple(points[i], points[j]);
-                    if (!visitedPairs.Contains(tuple))
-                    {
-                        smallestDistance = dist;
-                        closest = tuple;
-                    }
-                }
+                var tuple = NormalizedTuple(points[i], points[j]);
+                pairs.Add((dist, tuple));
             }
         }
-
-        if (closest == null)
-        {
-            throw new Exception("Failed to find unConnected pair");
-        }
-
-        visitedPairs.Add(closest);
-        return closest;
+        
+        pairs.Sort((a, b) => a.distance.CompareTo(b.distance));
+        
+        return pairs.Select(p => p.pair).ToList();
     }
 
     private static Tuple<Point3D, Point3D> NormalizedTuple(Point3D a, Point3D b)
