@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Google.OrTools.Sat;
 
 namespace Advent;
 
@@ -13,7 +14,6 @@ public partial class Day10 : IDay
         foreach (var machine in machines)
         {
             var result = SolveMachine(machine);
-            Console.WriteLine($"Result: {result}, {machine}");
             totalResult += result;
         }
 
@@ -22,70 +22,15 @@ public partial class Day10 : IDay
 
     public long PartTwo(string input)
     {
-        throw new NotImplementedException();
-    }
+        var totalResult = 0;
+        var machines = input.Split('\n');
+        foreach (var machine in machines)
+        {
+            var result = SolveMachinePartTwo(machine);
+            totalResult += result;
+        }
 
-    private struct MachineState(
-        int indicator,
-        int[] joltages
-    )
-    {
-        public MachineState NextState(int button)
-        {
-            var newJoltages = (int[])joltages.Clone();
-            for (int i = 0; i < 32; i++)
-            {
-                if ((button & (1 << i)) != 0)
-                {
-                    newJoltages[i]++;
-                }
-            }
-            
-            return new MachineState(
-                indicator ^ button,
-                newJoltages
-            );
-        }
-        
-        public bool IsGoal(
-            int indicatorGoal,
-            int[] joltageGoal)
-        {
-            if (indicator != indicatorGoal)
-            {
-                return false;
-            }
-
-            for (var i = 0; i < joltageGoal.Length; i++)
-            {
-                if (joltageGoal[i] != joltages[i])
-                {
-                    return false;
-                }
-            }
-            
-            return true;
-        }
-        
-        public int GoalDistance(
-            int indicatorGoal,
-            int[] joltageGoal)
-        {
-            int distance = 0;
-            distance += CountDifferentBits(indicator, indicatorGoal);
-            for (var i = 0; i < joltageGoal.Length; i++)
-            {
-                if (joltages[i] > joltageGoal[i])
-                {
-                    // Impossible to reach goal now to max distance
-                    return int.MaxValue;
-                }
-                // Less than or equal to goal
-                distance += joltageGoal[i] - joltages[i];
-            }
-            
-            return distance;
-        }
+        return totalResult;
     }
 
 
@@ -188,5 +133,92 @@ public partial class Day10 : IDay
     {
         // Returns number of bits difference between two ints ignoring the "value" of bits
         return System.Numerics.BitOperations.PopCount((uint)(a ^ b));
+    }
+
+    private int SolveMachinePartTwo(string line)
+    {
+        var match = machineLineRegex.Match(line);
+        var buttons = ParseButtonsPartTwo(match.Groups[2].Value);
+        var goals = ParseGoalsPartTwo(match.Groups[3].Value);
+
+        return FindMinimumButtonPresses(buttons, goals);
+    }
+
+    private List<List<int>> ParseButtonsPartTwo(string buttonsStr)
+    {
+        var buttons = new List<List<int>>();
+        var matches = Regex.Matches(buttonsStr, @"\(([0-9,]+)\)");
+
+        foreach (Match match in matches)
+        {
+            var indices = match.Groups[1].Value.Split(',').Select(int.Parse).ToList();
+            buttons.Add(indices);
+        }
+
+        return buttons;
+    }
+
+    private List<int> ParseGoalsPartTwo(string goalsStr)
+    {
+        return goalsStr.Split(',').Select(int.Parse).ToList();
+    }
+
+    private int FindMinimumButtonPresses(List<List<int>> buttons, List<int> goals)
+    {
+        // Use OR-Tools CP-SAT solver for constraint programming
+        var model = new CpModel();
+        
+        int numButtons = buttons.Count;
+        int numCounters = goals.Count;
+        
+        // Create variables: how many times each button is pressed
+        var buttonPresses = new IntVar[numButtons];
+        int maxPresses = goals.Max() + 10; // Upper bound
+        for (int i = 0; i < numButtons; i++)
+        {
+            buttonPresses[i] = model.NewIntVar(0, maxPresses, $"button_{i}");
+        }
+        
+        // Add constraints: for each counter, sum of button presses must equal goal
+        for (int counter = 0; counter < numCounters; counter++)
+        {
+            var terms = new List<IntVar>();
+            var coeffs = new List<int>();
+            
+            for (int button = 0; button < numButtons; button++)
+            {
+                if (buttons[button].Contains(counter))
+                {
+                    terms.Add(buttonPresses[button]);
+                    coeffs.Add(1);
+                }
+            }
+            
+            if (terms.Count > 0)
+            {
+                var sum = LinearExpr.WeightedSum(terms.ToArray(), coeffs.ToArray());
+                model.Add(sum == goals[counter]);
+            }
+        }
+        
+        // Objective: minimize total button presses
+        model.Minimize(LinearExpr.Sum(buttonPresses));
+        
+        // Solve
+        var solver = new CpSolver();
+        solver.StringParameters = "max_time_in_seconds:10.0";
+        var status = solver.Solve(model);
+        
+        if (status == CpSolverStatus.Optimal || status == CpSolverStatus.Feasible)
+        {
+            int totalPresses = 0;
+            for (int i = 0; i < numButtons; i++)
+            {
+                totalPresses += (int)solver.Value(buttonPresses[i]);
+            }
+            return totalPresses;
+        }
+        
+        throw new Exception($"Solver failed with status: {status}");
     }
 }
