@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 using Google.OrTools.Sat;
 
-namespace Advent;
+namespace Advent.Y2025;
 
 public partial class Day10 : IDay
 {

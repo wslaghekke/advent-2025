@@ -1,131 +1,129 @@
 ﻿using System.Diagnostics;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Advent;
 
-// Parse arguments
-var (dayArg, specificPart, useTestInput, error) = ParseArguments(args);
+// All implementations, keyed by (year, day), discovered from Advent.Y{year}.Day{day} classes
+var days = Assembly.GetExecutingAssembly().GetTypes()
+    .Where(t => typeof(IDay).IsAssignableFrom(t) && !t.IsAbstract)
+    .Select(t => (type: t, match: Regex.Match(t.FullName ?? "", @"^Advent\.Y(\d{4})\.Day(\d+)$")))
+    .Where(x => x.match.Success)
+    .ToDictionary(x => (year: int.Parse(x.match.Groups[1].Value), day: int.Parse(x.match.Groups[2].Value)), x => x.type);
+
+if (days.Count == 0)
+{
+    Console.WriteLine("Error: No day implementations found");
+    return 1;
+}
+
+// Usage: [test] [year] [day|all] [part]
+var (yearArg, dayArg, specificPart, useTestInput, error) = ParseArguments(args);
 if (error != null)
 {
     Console.WriteLine(error);
     return 1;
 }
 
-// Execute based on day argument
-if (dayArg == null)
+int year = yearArg ?? days.Keys.Max(k => k.year);
+var daysInYear = days.Keys.Where(k => k.year == year).Select(k => k.day).Order().ToList();
+if (daysInYear.Count == 0)
 {
-    int? highestDay = FindHighestDay();
-    if (highestDay == null)
-    {
-        Console.WriteLine("Error: No day implementations found");
-        return 1;
-    }
-    return RunDay(highestDay.Value, specificPart, useTestInput);
-}
-else if (dayArg.ToLower() == "all")
-{
-    return RunAllDays(specificPart, useTestInput);
-}
-else if (int.TryParse(dayArg, out int day))
-{
-    return RunDay(day, specificPart, useTestInput);
-}
-else
-{
-    Console.WriteLine($"Error: Invalid day argument '{dayArg}'. Use a number (1-25), 'all', or 'test <day>'");
+    Console.WriteLine($"Error: No day implementations found for {year}");
     return 1;
 }
 
+if (dayArg == null)
+{
+    return RunDay(year, daysInYear.Last(), specificPart, useTestInput);
+}
+if (dayArg.ToLower() == "all")
+{
+    int result = 0;
+    foreach (int d in daysInYear)
+    {
+        result |= RunDay(year, d, specificPart, useTestInput);
+    }
+    return result;
+}
+if (int.TryParse(dayArg, out int day))
+{
+    return RunDay(year, day, specificPart, useTestInput);
+}
+Console.WriteLine($"Error: Invalid day argument '{dayArg}'. Usage: [test] [year] [day|all] [part]");
+return 1;
+
 // ===== Local Functions =====
 
-(string? dayArg, int? specificPart, bool useTestInput, string? error) ParseArguments(string[] args)
+(int? year, string? dayArg, int? specificPart, bool useTestInput, string? error) ParseArguments(string[] args)
 {
-    string? dayArg = args.Length > 0 ? args[0] : null;
+    var rest = new Queue<string>(args);
+    bool useTestInput = rest.TryPeek(out var first) && first.ToLower() == "test";
+    if (useTestInput) rest.Dequeue();
+
+    // A number >= 2015 (first AoC year) can't be a day, so it's a year
+    int? year = null;
+    if (rest.TryPeek(out var maybeYear) && int.TryParse(maybeYear, out int y) && y >= 2015)
+    {
+        year = y;
+        rest.Dequeue();
+    }
+
+    rest.TryDequeue(out var dayArg);
+
     int? specificPart = null;
-    bool useTestInput = false;
-
-    // Check if first argument is "test"
-    if (dayArg?.ToLower() == "test")
+    if (rest.TryDequeue(out var partArg))
     {
-        useTestInput = true;
-        dayArg = args.Length > 1 ? args[1] : null;
-        
-        if (args.Length > 2 && !TryParsePartArgument(args[2], out specificPart))
+        if (partArg is not ("1" or "2"))
         {
-            return (null, null, false, "Error: Part argument must be 1 or 2");
+            return (null, null, null, false, "Error: Part argument must be 1 or 2");
         }
-    }
-    else if (args.Length > 1 && !TryParsePartArgument(args[1], out specificPart))
-    {
-        return (null, null, false, "Error: Part argument must be 1 or 2");
+        specificPart = int.Parse(partArg);
     }
 
-    return (dayArg, specificPart, useTestInput, null);
+    return (year, dayArg, specificPart, useTestInput, null);
 }
 
-bool TryParsePartArgument(string arg, out int? part)
-{
-    if (int.TryParse(arg, out int parsedPart) && (parsedPart == 1 || parsedPart == 2))
-    {
-        part = parsedPart;
-        return true;
-    }
-    part = null;
-    return false;
-}
-
-string GetInputPath(int day, bool useTestInput)
+string GetInputPath(int year, int day, bool useTestInput)
 {
     string inputFolder = useTestInput ? "TestInput" : "Input";
-    return Path.Combine(Directory.GetCurrentDirectory(), inputFolder, $"day{day}.txt");
+    return Path.Combine(Directory.GetCurrentDirectory(), inputFolder, year.ToString(), $"day{day}.txt");
 }
 
-Type? GetDayType(int day)
+int RunDay(int year, int day, int? specificPart, bool useTestInput)
 {
-    Type? dayType = Assembly.GetExecutingAssembly().GetType($"Advent.Day{day}");
-    return dayType != null && typeof(IDay).IsAssignableFrom(dayType) ? dayType : null;
-}
+    if (!days.TryGetValue((year, day), out var dayType))
+    {
+        Console.WriteLine($"Error: {year} Day{day} implementation not found");
+        return 1;
+    }
 
-(IDay? instance, string? error) LoadDay(int day, bool useTestInput)
-{
-    string inputPath = GetInputPath(day, useTestInput);
-    
+    string inputPath = GetInputPath(year, day, useTestInput);
     if (!File.Exists(inputPath))
     {
-        return (null, $"Error: Input file not found for Day {day}: {inputPath}");
+        Console.WriteLine($"Error: Input file not found for {year} Day {day}: {inputPath}");
+        return 1;
     }
 
-    Type? dayType = GetDayType(day);
-    if (dayType == null)
-    {
-        return (null, $"Error: Day{day} implementation not found");
-    }
+    var dayInstance = (IDay)Activator.CreateInstance(dayType)!;
+    string input = File.ReadAllText(inputPath);
 
-    IDay? dayInstance = Activator.CreateInstance(dayType) as IDay;
-    if (dayInstance == null)
-    {
-        return (null, $"Error: Could not create instance of Day{day}");
-    }
-
-    return (dayInstance, null);
-}
-
-void ExecuteParts(IDay dayInstance, string input, int day, int? specificPart)
-{
-    if (specificPart == null || specificPart == 1)
+    if (specificPart is null or 1)
     {
         var sw = Stopwatch.StartNew();
         long answer = dayInstance.PartOne(input);
         sw.Stop();
-        Console.WriteLine($"Day {day} - Part 1: {answer} (took {FormatElapsed(sw.Elapsed)})");
+        Console.WriteLine($"{year} Day {day} - Part 1: {answer} (took {FormatElapsed(sw.Elapsed)})");
     }
-    
-    if (specificPart == null || specificPart == 2)
+
+    if (specificPart is null or 2)
     {
         var sw = Stopwatch.StartNew();
         long answer = dayInstance.PartTwo(input);
         sw.Stop();
-        Console.WriteLine($"Day {day} - Part 2: {answer} (took {FormatElapsed(sw.Elapsed)})");
+        Console.WriteLine($"{year} Day {day} - Part 2: {answer} (took {FormatElapsed(sw.Elapsed)})");
     }
+
+    return 0;
 }
 
 string FormatElapsed(TimeSpan elapsed)
@@ -134,65 +132,9 @@ string FormatElapsed(TimeSpan elapsed)
     {
         return $"{elapsed.TotalSeconds:F3}s";
     }
-    else if (elapsed.TotalMilliseconds >= 1)
+    if (elapsed.TotalMilliseconds >= 1)
     {
         return $"{elapsed.TotalMilliseconds:F2}ms";
     }
-    else
-    {
-        return $"{elapsed.TotalMicroseconds:F0}µs";
-    }
-}
-
-int RunDay(int day, int? specificPart, bool useTestInput)
-{
-    var (dayInstance, error) = LoadDay(day, useTestInput);
-    if (error != null)
-    {
-        Console.WriteLine(error);
-        return 1;
-    }
-
-    string input = File.ReadAllText(GetInputPath(day, useTestInput));
-    ExecuteParts(dayInstance!, input, day, specificPart);
-    return 0;
-}
-
-int RunAllDays(int? specificPart, bool useTestInput)
-{
-    bool hasError = false;
-    
-    for (int day = 1; day <= 25; day++)
-    {
-        Type? dayType = GetDayType(day);
-        if (dayType == null)
-        {
-            continue; // Skip days that aren't implemented yet
-        }
-
-        var (dayInstance, error) = LoadDay(day, useTestInput);
-        if (error != null)
-        {
-            Console.WriteLine(error);
-            hasError = true;
-            continue;
-        }
-
-        string input = File.ReadAllText(GetInputPath(day, useTestInput));
-        ExecuteParts(dayInstance!, input, day, specificPart);
-    }
-
-    return hasError ? 1 : 0;
-}
-
-int? FindHighestDay()
-{
-    for (int day = 25; day >= 1; day--)
-    {
-        if (GetDayType(day) != null)
-        {
-            return day;
-        }
-    }
-    return null;
+    return $"{elapsed.TotalMicroseconds:F0}µs";
 }

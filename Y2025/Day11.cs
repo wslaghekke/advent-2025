@@ -1,4 +1,4 @@
-namespace Advent;
+namespace Advent.Y2025;
 
 public class Day11 : IDay
 {

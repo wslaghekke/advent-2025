@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Advent;
+namespace Advent.Y2025;
 
 /**
  * --- Day 1: Secret Entrance ---

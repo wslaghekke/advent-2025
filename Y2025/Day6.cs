@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Advent;
+namespace Advent.Y2025;
 
 public class Day6: IDay
 {
