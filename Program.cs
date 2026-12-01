@@ -8,7 +8,8 @@ var days = Assembly.GetExecutingAssembly().GetTypes()
     .Where(t => typeof(IDay).IsAssignableFrom(t) && !t.IsAbstract)
     .Select(t => (type: t, match: Regex.Match(t.FullName ?? "", @"^Advent\.Y(\d{4})\.Day(\d+)$")))
     .Where(x => x.match.Success)
-    .ToDictionary(x => (year: int.Parse(x.match.Groups[1].Value), day: int.Parse(x.match.Groups[2].Value)), x => x.type);
+    .ToDictionary(x => (year: int.Parse(x.match.Groups[1].Value), day: int.Parse(x.match.Groups[2].Value)),
+        x => x.type);
 
 if (days.Count == 0)
 {
@@ -36,6 +37,7 @@ if (dayArg == null)
 {
     return RunDay(year, daysInYear.Last(), specificPart, useTestInput);
 }
+
 if (dayArg.ToLower() == "all")
 {
     int result = 0;
@@ -43,12 +45,15 @@ if (dayArg.ToLower() == "all")
     {
         result |= RunDay(year, d, specificPart, useTestInput);
     }
+
     return result;
 }
+
 if (int.TryParse(dayArg, out int day))
 {
     return RunDay(year, day, specificPart, useTestInput);
 }
+
 Console.WriteLine($"Error: Invalid day argument '{dayArg}'. Usage: [test] [year] [day|all] [part]");
 return 1;
 
@@ -77,6 +82,7 @@ return 1;
         {
             return (null, null, null, false, "Error: Part argument must be 1 or 2");
         }
+
         specificPart = int.Parse(partArg);
     }
 
@@ -118,9 +124,16 @@ int RunDay(int year, int day, int? specificPart, bool useTestInput)
     if (specificPart is null or 2)
     {
         var sw = Stopwatch.StartNew();
-        long answer = dayInstance.PartTwo(input);
-        sw.Stop();
-        Console.WriteLine($"{year} Day {day} - Part 2: {answer} (took {FormatElapsed(sw.Elapsed)})");
+        try
+        {
+            long answer = dayInstance.PartTwo(input);
+            sw.Stop();
+            Console.WriteLine($"{year} Day {day} - Part 2: {answer} (took {FormatElapsed(sw.Elapsed)})");
+        }
+        catch (NotImplementedException)
+        {
+            Console.WriteLine($"{year} Day {day} - Part 2: <Not implemented>");
+        }
     }
 
     return 0;
@@ -132,9 +145,11 @@ string FormatElapsed(TimeSpan elapsed)
     {
         return $"{elapsed.TotalSeconds:F3}s";
     }
+
     if (elapsed.TotalMilliseconds >= 1)
     {
         return $"{elapsed.TotalMilliseconds:F2}ms";
     }
+
     return $"{elapsed.TotalMicroseconds:F0}µs";
 }
