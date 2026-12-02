@@ -144,8 +144,6 @@ public class Day2 : IDay
                 }
             } while (hasMoved);
 
-            Console.WriteLine();
-
             return _distance;
         }
 
@@ -158,7 +156,6 @@ public class Day2 : IDay
                 _charCnt[newCurrent]--;
                 _distance += dist;
                 _current = newCurrent;
-                Console.Write(_colors[newCurrent]);
                 return true;
             }
             else
